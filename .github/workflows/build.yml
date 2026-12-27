@@ -17,6 +17,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Run self-tests (no system proxy changes)
+        shell: pwsh
+        run: |
+          .\scripts\test.ps1
+
       - name: Build (compile C# sources)
         shell: pwsh
         run: |
@@ -26,11 +31,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GitHub-Control-win-x64
-          path: dist/GitHub-Control-win-x64.zip
+          path: |
+            dist/GitHub-Control-win-x64.zip
+            dist/SHA256SUMS.txt
 
       - name: Create Release (only on version tags)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/GitHub-Control-win-x64.zip
+          files: |
+            dist/GitHub-Control-win-x64.zip
+            dist/SHA256SUMS.txt
           generate_release_notes: true
