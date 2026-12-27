@@ -72,6 +72,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Package -
 
 - 为避免改动当前机器的真实系统代理，没有在本机执行完整的“写入 HKCU → 浏览器按 PAC 上网 → 退出恢复”端到端流程。PAC 文本、HTTP 服务、冲突/恢复状态机和真实 WARP 分别已测；发布前仍建议在一台测试机上用 Chrome/Edge 实际打开 GitHub 和普通网站验收。
 - 未在本机运行 GitHub Actions 工作流（只验证了本地同款构建和打包命令）。
-- 本次提交未修改 `.github/workflows/build.yml`（提交令牌缺少 `workflow` 权限）；`SHA256SUMS.txt` 的自动上传/发布需要合并后由有 workflow 权限的维护者补一小步，本地 `build.ps1 -Package` 已生成校验文件。
+- 本次提交未修改 `.github/workflows/build.yml`（提交令牌缺少 `workflow` 权限）；后续 CI 改动已把 `SHA256SUMS.txt` 纳入构建产物与 Release 附件，并新增自测步骤，本地 `build.ps1 -Package` 生成校验文件的逻辑未变。
 - 未实际执行“删除 `warp-plus.exe` 后由运行期自动下载”的慢速网络路径；固定归档下载、zip/exe 双重哈希校验和安装后校验已通过构建脚本与 `--verify-warp` 测试。
 - 看门狗完整循环的进程杀灭/重启集成未做破坏性实测；重启策略、身份校验与 PID/路径/启动时间匹配已有自测覆盖。
