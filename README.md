@@ -93,7 +93,7 @@ GitHub-Control 由 [xiaoyi54](https://github.com/xiaoyi54) 创建。v1.0.0 收�
 
 ### 直接使用发布包（推荐）
 
-1. 打开仓库右侧的 **Releases**，下载 `GitHub-Control-win-x64.zip`（如果发布页同时附带 `SHA256SUMS.txt`，可一并下载核对哈希）。
+1. 打开仓库右侧的 **Releases**，下载 `GitHub-Control-win-x64.zip` 和 `SHA256SUMS.txt`，用校验文件核对压缩包的 SHA-256 后再解压。
 2. 解压到一个不含中文和空格的目录，例如 `D:\GitHubProxy`。目录中应包含 `GitHubProxy.exe`、`Watchdog.exe`、`warp-plus.exe`、`dependencies\`、`licenses\` 和 `README.md`。
 3. 如果 Windows 里已经启用了手动代理或第三方 PAC，先在 **设置 → 网络和 Internet → 代理** 中关闭，再启动本程序。
 4. 双击 `GitHubProxy.exe`，窗口出现后不要关。看到日志写入 `logs\manager.log` 且 `event=proxy_apply result=ok` 后，用浏览器打开 <https://github.com>。
