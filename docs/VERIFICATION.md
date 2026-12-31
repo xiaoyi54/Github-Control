@@ -75,3 +75,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Package -
 - 本次提交未修改 `.github/workflows/build.yml`（提交令牌缺少 `workflow` 权限）；后续 CI 改动已把 `SHA256SUMS.txt` 纳入构建产物与 Release 附件，并新增自测步骤，本地 `build.ps1 -Package` 生成校验文件的逻辑未变。
 - 未实际执行“删除 `warp-plus.exe` 后由运行期自动下载”的慢速网络路径；固定归档下载、zip/exe 双重哈希校验和安装后校验已通过构建脚本与 `--verify-warp` 测试。
 - 看门狗完整循环的进程杀灭/重启集成未做破坏性实测；重启策略、身份校验与 PID/路径/启动时间匹配已有自测覆盖。
+
+## 2026-12-31 托盘模式（`feat/tray-mode`）
+
+环境：Windows，使用系统自带 `csc.exe`（.NET Framework 4.x）；当天在当前 PowerShell 环境中没有找到 Node.js，因此 `scripts/test.ps1` 跳过了 PAC 的 Node.js 实际执行用例，C# 侧的 PAC 字符串断言仍已执行。
+
+- **自动自测**：在当前检出上运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test.ps1`，结果 `SUMMARY checks=145 failures=0`。相比 2026-12-27 的 130 项，新增 15 项托盘状态文案、通知提示长度和启动/停止按钮可用条件测试；打包后的 `warp-plus.exe` 校验仍返回 `warp_verify=ok`。
+- **隔离构建**：把 `src/`、`scripts/`、`dependencies/`、`licenses/`、`docs/`、README、LICENSE 和 THIRD-PARTY-NOTICES 复制到临时目录后运行 `scripts\build.ps1`（不覆盖当前目录的 `dist\`）：退出码 0，生成 `GitHubProxy.exe`（116736 字节）和 `Watchdog.exe`（94720 字节），编译无警告。构建过程不运行已经存在的 `D:\GitHubProxy` 部署。
+- **托盘启动冒烟**：在临时构建目录执行 `GitHubProxy.exe --tray`，3 秒后进程仍存活；临时目录 `logs\manager.log` 记录 `event=tray_started pid=13148`。测试随后只结束了这个临时进程；当前机器原有的 `GitHubProxy.exe`（pid 13400）、`Watchdog.exe`（pid 4820）和 `warp-plus.exe`（pid 17488）仍在运行，未被该测试触碰。
+- **未做破坏性实测**：为了避免改动当前机器的真实系统代理，没有在真实桌面点击托盘菜单执行“启动代理 → 写 PAC → 打开 GitHub → 停止/退出恢复”的端到端流程；托盘菜单动作只做了进程启动冒烟和独立状态文案单测。`--tray` 不会自动启动 `Watchdog.exe`，也没有实现开机自启或延迟看板。

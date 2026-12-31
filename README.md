@@ -83,9 +83,16 @@ GitHub-Control 由 [xiaoyi54](https://github.com/xiaoyi54) 创建。v1.0.0 收�
 - 每分钟输出一次汇总：活跃/总连接数、成功/失败数、成功率、拒绝数、WARP/直连成功数、流量字节数、健康状态、重启次数、工作集内存、CPU 累计及增量占比、失败分类。
 - 日志会对 URL 查询串、URL 中的用户名密码、`token/password/authorization/key=` 以及 Bearer 凭据做脱敏。仍建议分享日志前自己检查一遍。
 
+### 7. 系统托盘入口
+
+- `GitHubProxy.exe --tray` 是同一个程序的可选托盘入口，不引入新的运行时依赖，也不改变代理、PAC 和看门狗的实现。
+- 通知区域图标每 2 秒显示一次状态：代理是否运行、本地代理是否健康、系统 PAC 是否仍指向本程序；状态文字和按钮可用状态由独立的无界面单元覆盖。
+- 右键菜单可启动代理（后台启动主程序）、停止代理并恢复系统代理、单独恢复系统代理、打开日志目录，以及退出。退出前会先执行恢复流程；如果主程序仍运行或本程序写入的 PAC 仍生效，图标会保留并提示失败，避免用户失去恢复入口。
+- 托盘模式**不会自动启动看门狗**，需要常驻兜底时仍按下面的说明手动启动 `Watchdog.exe`；`--restore` 或托盘里的停止/退出会写入主动停止标记，看门狗看到后退出。
+
 ## 本次未包含
 
-- 系统托盘图形界面、实时延迟看板、一键诊断/导出按钮。本轮聚焦核心稳定性，界面留到后续单独做；现在可通过控制台、`logs\manager.log` 和 `--restore` 管理。
+- 实时延迟看板、一键诊断/导出按钮。本轮只增加了最小托盘入口，更完整的图形界面留到后续单独做；现在仍可通过控制台、`logs\manager.log` 和 `--restore` 管理。
 - 不支持局域网共享代理、HTTPS 中间人解密、游戏客户端/UDP 代理。
 - 依赖 `warp-plus` v1.2.6 的 SOCKS5 实现，只固定并验证了这个版本；没有做跨版本自动升级测试。
 
@@ -101,6 +108,16 @@ GitHub-Control 由 [xiaoyi54](https://github.com/xiaoyi54) 创建。v1.0.0 收�
 
 > 发布包已经内置校验通过的 `warp-plus.exe`。如果从源码编译且没有带 `-Package`，首次启动会从固定的官方地址下载 v1.2.6 并校验哈希，网络慢时需要等待。
 
+### 托盘模式（可选）
+
+在程序目录打开 PowerShell，运行：
+
+```powershell
+.\GitHubProxy.exe --tray
+```
+
+程序会隐藏控制台窗口并显示通知区域图标；如果图标没有直接显示，请点任务栏的“显示隐藏的图标”查看。右键菜单的“启动代理”等价于直接启动主程序，只是主程序窗口保持隐藏；状态正常时会显示“运行中 · 代理正常，PAC 已启用”。同一时间只允许一个托盘实例。`--tray` 不写入开机启动项，需要开机自启时请自行把带 `--tray` 参数的快捷方式放入 Windows 的“启动”文件夹。
+
 ### 停止与恢复
 
 首选：
@@ -112,6 +129,8 @@ GitHub-Control 由 [xiaoyi54](https://github.com/xiaoyi54) 创建。v1.0.0 收�
 它会尝试停止正在运行的主程序（最多等 10 秒），然后撤销本程序写入的 PAC 并恢复临时关闭的自动检测；如果主程序没有响应，会明确报错而不会在后台继续改回代理。看门狗看到停止标记后会退出。
 
 也可以在主程序窗口按 `Ctrl+C`：主程序会恢复 PAC 并退出，看门狗随之退出。直接在任务管理器结束主程序会被当作异常退出，看门狗会尝试重启它；此时先结束看门狗或运行 `--restore`。
+
+如果使用托盘模式，右键图标选择“停止代理并恢复系统代理”或“退出（恢复系统代理后退出）”。即使状态栏仍显示异常，退出也会先尝试恢复；恢复失败时图标会保留并提示查看 `logs\manager.log`。
 
 ### 自己从源码编译
 
@@ -148,6 +167,7 @@ powershell -ExecutionPolicy Bypass -File scripts\test.ps1
 - 重启策略、日志轮转与脱敏、进程身份校验
 - HTTP 正向代理、`CONNECT` 转发、SOCKS5 路由、并发上限、健康探针、失败返回码
 - 打包后的 `warp-plus.exe` 哈希校验
+- 托盘状态文案、通知提示长度，以及启动/停止按钮的可用条件
 
 可选的真实隧道测试（会启动 `warp-plus` 到测试 SOCKS 端口，不修改系统代理）：
 
@@ -165,6 +185,7 @@ $work = '.\tests\bin\live-test'
 | 命令 | 作用 |
 | --- | --- |
 | `GitHubProxy.exe` | 启动主程序（默认） |
+| `GitHubProxy.exe --tray` | 启动通知区域托盘入口（不自动启动看门狗） |
 | `GitHubProxy.exe --restore` | 停止正在运行的主程序并恢复本程序写入的 PAC |
 | `Watchdog.exe` | 常驻监控主程序；异常时按冷却和次数上限重启 |
 
@@ -181,6 +202,7 @@ GitHub-Control/
 │  ├─ WarpRuntime.cs      warp-plus 固定版本校验、进程身份与启动管理
 │  ├─ AppLog.cs           轮转日志、分级与脱敏
 │  ├─ AppPaths.cs         安装目录与运行期路径
+│  ├─ Tray.cs             可选托盘入口（启动/停止/状态/恢复）
 │  └─ Watchdog.cs         常驻看门狗
 ├─ tests/
 │  └─ SelfTest.cs         自测与可选的真实隧道测试
@@ -204,7 +226,7 @@ GitHub-Control/
 
 | 路径 | 说明 |
 | --- | --- |
-| `logs\manager.log` | 主程序结构化日志（自动轮转） |
+| `logs\manager.log` | 主程序与托盘入口的结构化日志（自动轮转） |
 | `logs\watchdog.log` | 看门狗日志（自动轮转） |
 | `proxy-backup.txt` | 启动前的代理配置备份（v2 格式，兼容 v1）；恢复后删除 |
 | `runtime\manager.pid`、`runtime\warp.pid` | 带路径和启动时间的进程身份记录 |
@@ -227,7 +249,7 @@ GitHub-Control/
 
 **Q：怎么彻底关闭？**
 
-先运行 `GitHubProxy.exe --restore`，再确认 `Watchdog.exe`、`GitHubProxy.exe`、`warp-plus.exe` 都已退出。正常情况下恢复命令会通知前两个进程退出并清理本程序自己启动的 `warp-plus.exe`。
+先运行 `GitHubProxy.exe --restore`，再确认 `Watchdog.exe`、`GitHubProxy.exe`、`warp-plus.exe` 都已退出。正常情况下恢复命令会通知前两个进程退出并清理本程序自己启动的 `warp-plus.exe`。使用托盘时也可以在图标菜单里停止并退出，但要完全关闭仍需确认看门狗没有单独运行。
 
 **Q：我在用 Windows 7 / 旧版 .NET 可以吗？**
 

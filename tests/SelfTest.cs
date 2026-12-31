@@ -55,6 +55,7 @@ namespace GitHubProxyTests
                 TestProxyServerSocksRoute();
                 TestProxyServerFailurePath();
                 TestWarpPin();
+                TestTrayPresentation();
             }
             catch (Exception ex)
             {
@@ -589,6 +590,40 @@ namespace GitHubProxyTests
             rejected = false;
             try { WarpPin.Load(shortHash); } catch { rejected = true; }
             Check(rejected, "short SHA-256 is rejected");
+        }
+
+        static void TestTrayPresentation()
+        {
+            TrayStatusSnapshot running = new TrayStatusSnapshot();
+            running.ManagerRunning = true;
+            running.Healthy = true;
+            running.PacActive = true;
+            TrayStatusSnapshot starting = new TrayStatusSnapshot();
+            starting.ManagerRunning = true;
+            starting.Healthy = false;
+            starting.PacActive = true;
+            TrayStatusSnapshot stoppedWithPac = new TrayStatusSnapshot();
+            stoppedWithPac.PacActive = true;
+            TrayStatusSnapshot stopped = new TrayStatusSnapshot();
+            Check(TrayPresentation.Describe(null) == "状态：正在检查…", "tray status: null is checking");
+            Check(TrayPresentation.Describe(running) == "运行中 · 代理正常，PAC 已启用", "tray status: running healthy pac");
+            Check(TrayPresentation.Describe(starting) == "运行中 · 代理尚未就绪（PAC 已启用）", "tray status: running not healthy pac");
+            Check(TrayPresentation.Describe(stoppedWithPac).Contains("已停止") && TrayPresentation.Describe(stoppedWithPac).Contains("恢复系统代理"), "tray status: stopped with pac warns to restore");
+            Check(TrayPresentation.Describe(stopped) == "已停止", "tray status: stopped clean");
+            TrayStatusSnapshot healthyNoPac = new TrayStatusSnapshot();
+            healthyNoPac.ManagerRunning = true;
+            healthyNoPac.Healthy = true;
+            Check(TrayPresentation.Describe(healthyNoPac) == "运行中 · 代理正常，系统 PAC 未启用", "tray status: running healthy no pac");
+            TrayStatusSnapshot startingNoPac = new TrayStatusSnapshot();
+            startingNoPac.ManagerRunning = true;
+            Check(TrayPresentation.Describe(startingNoPac) == "运行中 · 代理尚未就绪", "tray status: running not healthy no pac");
+            Check(TrayPresentation.Tooltip(null).StartsWith("GitHub-Control："), "tray tooltip: prefix");
+            Check(TrayPresentation.Tooltip(running).Contains("运行中"), "tray tooltip: running");
+            Check(TrayPresentation.Tooltip(stopped).Contains("已停止"), "tray tooltip: stopped");
+            Check(TrayPresentation.Tooltip(null).Length <= 63, "tray tooltip: length limit");
+            Check(TrayPresentation.CanStart(null, false) && TrayPresentation.CanStart(stopped, false), "tray start: allowed when stopped or unknown");
+            Check(!TrayPresentation.CanStart(running, false) && !TrayPresentation.CanStart(stopped, true), "tray start: blocked when running or busy");
+            Check(TrayPresentation.CanStop(running, false) && !TrayPresentation.CanStop(stopped, false) && !TrayPresentation.CanStop(running, true), "tray stop: only when running and idle");
         }
 
         static string SendThroughProxy(int proxyPort, string requestText)

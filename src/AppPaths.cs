@@ -7,6 +7,7 @@ namespace GitHubProxy
     {
         public const string ManagerMutexName = "Local\\GitHubProxyManager";
         public const string WatchdogMutexName = "Local\\GitHubProxyWatchdog";
+        public const string TrayMutexName = "Local\\GitHubProxyTray";
         public const string StopEventName = "Local\\GitHubProxyStop";
         public const long LogMaxBytes = 5L * 1024 * 1024;
         public const int LogMaxFiles = 3;

@@ -75,11 +75,13 @@ $commonSources = @(
 # ---- 3. Build GitHubProxy.exe ----
 $proxyExe = Join-Path $distDir 'GitHubProxy.exe'
 $proxyArgs = @(
-    '/nologo', '/optimize+', '/target:exe',
+    '/nologo', '/optimize+', '/target:exe', '/codepage:65001',
     "/out:$proxyExe",
     '/reference:System.IO.Compression.dll',
-    '/reference:System.IO.Compression.FileSystem.dll'
-) + $commonSources + @((Join-Path $srcDir 'GitHubProxy.cs'))
+    '/reference:System.IO.Compression.FileSystem.dll',
+    '/reference:System.Windows.Forms.dll',
+    '/reference:System.Drawing.dll'
+) + $commonSources + @((Join-Path $srcDir 'GitHubProxy.cs'), (Join-Path $srcDir 'Tray.cs'))
 Write-Host 'Building GitHubProxy.exe ...'
 & $csc @proxyArgs
 if ($LASTEXITCODE -ne 0) { throw "Building GitHubProxy.exe failed (exit code $LASTEXITCODE)" }
@@ -87,7 +89,7 @@ if ($LASTEXITCODE -ne 0) { throw "Building GitHubProxy.exe failed (exit code $LA
 # ---- 4. Build Watchdog.exe ----
 $watchdogExe = Join-Path $distDir 'Watchdog.exe'
 $watchdogArgs = @(
-    '/nologo', '/optimize+', '/target:winexe',
+    '/nologo', '/optimize+', '/target:winexe', '/codepage:65001',
     "/out:$watchdogExe",
     '/reference:System.IO.Compression.dll',
     '/reference:System.IO.Compression.FileSystem.dll'

@@ -26,10 +26,12 @@ $sources = @(
     'AppLog.cs', 'AppPaths.cs', 'ProxyCore.cs', 'SystemProxy.cs', 'WarpRuntime.cs'
 ) | ForEach-Object { Join-Path $srcDir $_ }
 $argsList = @(
-    '/nologo', '/target:exe', "/out:$testExe",
+    '/nologo', '/target:exe', '/codepage:65001', "/out:$testExe",
     '/reference:System.IO.Compression.dll',
-    '/reference:System.IO.Compression.FileSystem.dll'
-) + $sources + @((Join-Path $root 'tests\SelfTest.cs'))
+    '/reference:System.IO.Compression.FileSystem.dll',
+    '/reference:System.Windows.Forms.dll',
+    '/reference:System.Drawing.dll'
+) + $sources + @((Join-Path $srcDir 'Tray.cs'), (Join-Path $root 'tests\SelfTest.cs'))
 Write-Host 'Compiling self-tests ...'
 & $csc @argsList
 if ($LASTEXITCODE -ne 0) { throw "Self-test compilation failed (exit code $LASTEXITCODE)" }
