@@ -27,6 +27,8 @@ namespace GitHubProxy
         public static string UserStoppedFlag { get { return Path.Combine(RuntimeDir, "user-stopped.flag"); } }
         public static string ManagerLog { get { return Path.Combine(LogsDir, "manager.log"); } }
         public static string WatchdogLog { get { return Path.Combine(LogsDir, "watchdog.log"); } }
+        public static string LatencyHistoryFile { get { return Path.Combine(RuntimeDir, "latency-history.tsv"); } }
+        public static string ExportsDir { get { return Path.Combine(baseDir, "exports"); } }
 
         public static void EnsureDirectories()
         {

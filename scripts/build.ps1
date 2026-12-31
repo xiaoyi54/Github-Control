@@ -81,7 +81,13 @@ $proxyArgs = @(
     '/reference:System.IO.Compression.FileSystem.dll',
     '/reference:System.Windows.Forms.dll',
     '/reference:System.Drawing.dll'
-) + $commonSources + @((Join-Path $srcDir 'GitHubProxy.cs'), (Join-Path $srcDir 'Tray.cs'))
+) + $commonSources + @(
+    (Join-Path $srcDir 'LatencyTelemetry.cs'),
+    (Join-Path $srcDir 'Diagnostics.cs'),
+    (Join-Path $srcDir 'Dashboard.cs'),
+    (Join-Path $srcDir 'GitHubProxy.cs'),
+    (Join-Path $srcDir 'Tray.cs')
+)
 Write-Host 'Building GitHubProxy.exe ...'
 & $csc @proxyArgs
 if ($LASTEXITCODE -ne 0) { throw "Building GitHubProxy.exe failed (exit code $LASTEXITCODE)" }

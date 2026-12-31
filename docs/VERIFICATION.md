@@ -84,3 +84,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Package -
 - **隔离构建**：把 `src/`、`scripts/`、`dependencies/`、`licenses/`、`docs/`、README、LICENSE 和 THIRD-PARTY-NOTICES 复制到临时目录后运行 `scripts\build.ps1`（不覆盖当前目录的 `dist\`）：退出码 0，生成 `GitHubProxy.exe`（116736 字节）和 `Watchdog.exe`（94720 字节），编译无警告。构建过程不运行已经存在的 `D:\GitHubProxy` 部署。
 - **托盘启动冒烟**：在临时构建目录执行 `GitHubProxy.exe --tray`，3 秒后进程仍存活；临时目录 `logs\manager.log` 记录 `event=tray_started pid=13148`。测试随后只结束了这个临时进程；当前机器原有的 `GitHubProxy.exe`（pid 13400）、`Watchdog.exe`（pid 4820）和 `warp-plus.exe`（pid 17488）仍在运行，未被该测试触碰。
 - **未做破坏性实测**：为了避免改动当前机器的真实系统代理，没有在真实桌面点击托盘菜单执行“启动代理 → 写 PAC → 打开 GitHub → 停止/退出恢复”的端到端流程；托盘菜单动作只做了进程启动冒烟和独立状态文案单测。`--tray` 不会自动启动 `Watchdog.exe`，也没有实现开机自启或延迟看板。
+
+## 2026-12-31 实时延迟看板与一键诊断/导出（`feat/tray-mode`）
+
+环境：Windows，系统自带 `csc.exe`（.NET Framework 4.x）；当天的 PowerShell 环境中没有 Node.js，因此 `scripts\test.ps1` 跳过了 PAC 的 Node.js 执行用例，C# 侧的 PAC 字符串断言照常执行。
+
+- **自动自测**：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test.ps1`，结果 `SUMMARY checks=188 failures=0`（比上一轮 145 项新增 43 项），`warp_verify=ok`，`All tests passed.`。新增覆盖：延迟采样历史文件的读写与过期过滤、统计与展示文案、诊断检查项与脱敏报告、导出包内容与重名处理。
+- **打包**：`scripts\build.ps1 -Package -WarpArchive D:\GitHubProxy\downloads\warp-plus_windows-amd64.zip` 成功，生成 `GitHubProxy.exe`（157696 字节）、`Watchdog.exe`（95232 字节）和 `GitHub-Control-win-x64.zip`，`SHA256SUMS.txt` 由脚本写入。
+- **看板冒烟**：用同一份源码编译临时 WinForms 宿主，在主程序与本地代理运行的状态下打开 `DashboardForm` 9 秒（约 2 次采样）并 `DrawToBitmap` 截图。窗口 1016×699，三张卡片分别显示本地代理 2.0 ms、WARP 隧道 1.0 ms、GitHub 访问 1786 ms，成功率均为 100%，右上角“最近 2 次采样”，折线图与“一键诊断并导出”按钮正常绘制，无未处理异常。临时宿主不修改系统代理。
+- **一键诊断真实运行**：把同一个临时宿主放到 `D:\GitHubProxy` 下运行（仅用于验证，运行后已删除），调用按钮背后的 `DiagnosticActions.RunOneClick`，生成 `exports\GitHub-Control-diagnostic-20261231-193403.zip`（含 `report.txt`、`runtime.txt`、`system-proxy.txt`、`logs\manager.log`、`logs\watchdog.log`）。报告结论为“代理正常，GitHub 可访问（看门狗未运行）”：主程序进程、系统 PAC、本地代理健康检查（112 ms）、WARP 隧道 TCP 握手（62 ms）、GitHub 可达（总计 1854 ms）均正常；报告中的 `GitHubProxy.exe` 哈希与本次构建一致。另外直接通过 `http://127.0.0.1:18086` 访问 `https://github.com` 返回 HTTP 200。验证用的诊断包检查后已删除。
+- **本机安装**：先运行 `--restore` 恢复系统代理并停止旧主程序和 `warp-plus`，再结束旧托盘进程；旧文件备份到 `D:\GitHubProxy-backup-20261231-193154`；把新的 `GitHubProxy.exe`、`Watchdog.exe`、README 与 docs 复制到 `D:\GitHubProxy`；重新启动托盘（pid 22412）和隐藏运行的主程序（pid 22552），`warp-plus` pid 6032，约 20 秒后 PAC 恢复指向 `http://127.0.0.1:18086/github-control.pac`，日志出现 `proxy_apply result=ok`。
+- **未做**：没有在真实桌面上用鼠标点托盘菜单里的“查看实时延迟看板”和按钮（前者用临时宿主截图冒烟，后者直接调用同一导出方法）；没有启动看门狗；未做破坏性实测（如强制结束主程序验证看门狗重启）。

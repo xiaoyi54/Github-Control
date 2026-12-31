@@ -31,7 +31,13 @@ $argsList = @(
     '/reference:System.IO.Compression.FileSystem.dll',
     '/reference:System.Windows.Forms.dll',
     '/reference:System.Drawing.dll'
-) + $sources + @((Join-Path $srcDir 'Tray.cs'), (Join-Path $root 'tests\SelfTest.cs'))
+) + $sources + @(
+    (Join-Path $srcDir 'LatencyTelemetry.cs'),
+    (Join-Path $srcDir 'Diagnostics.cs'),
+    (Join-Path $srcDir 'Dashboard.cs'),
+    (Join-Path $srcDir 'Tray.cs'),
+    (Join-Path $root 'tests\SelfTest.cs')
+)
 Write-Host 'Compiling self-tests ...'
 & $csc @argsList
 if ($LASTEXITCODE -ne 0) { throw "Self-test compilation failed (exit code $LASTEXITCODE)" }

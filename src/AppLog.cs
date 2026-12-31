@@ -19,6 +19,8 @@ namespace GitHubProxy
     {
         static readonly object CurrentGate = new object();
         static readonly Regex UserInfoPattern = new Regex(@"(?i)(https?://)[^/\s:@""']+:[^/\s@""']+@", RegexOptions.Compiled);
+        // WinINet's ProxyServer can carry credentials without a scheme, e.g. user:pass@host:port.
+        static readonly Regex BareProxyCredentialPattern = new Regex(@"(?i)(?<![A-Za-z0-9+.\-])[^\s:@""'/;=]+:[^\s@""'/;=]+@(?=[A-Za-z0-9.\-_]+(?:[:;]|$))", RegexOptions.Compiled);
         static readonly Regex QueryPattern = new Regex(@"(?i)(https?://[^\s?#""']+)\?[^\s#""']*", RegexOptions.Compiled);
         static readonly Regex SecretPattern = new Regex(@"(?i)\b(token|password|passwd|secret|authorization|proxy-authorization|key)=([^&\s""']+)", RegexOptions.Compiled);
         static readonly Regex BearerPattern = new Regex(@"(?i)(Bearer\s+)[A-Za-z0-9._\-]+", RegexOptions.Compiled);
@@ -133,6 +135,7 @@ namespace GitHubProxy
         {
             if (string.IsNullOrEmpty(message)) return "";
             string s = UserInfoPattern.Replace(message, "$1[redacted]@");
+            s = BareProxyCredentialPattern.Replace(s, "[redacted]@");
             s = QueryPattern.Replace(s, "$1?[redacted]");
             s = SecretPattern.Replace(s, "$1=[redacted]");
             s = BearerPattern.Replace(s, "$1[redacted]");

@@ -108,6 +108,7 @@ namespace GitHubProxy
         readonly ToolStripMenuItem startItem;
         readonly ToolStripMenuItem stopItem;
         readonly ToolStripMenuItem restoreItem;
+        readonly ToolStripMenuItem dashboardItem;
         readonly ToolStripMenuItem openLogItem;
         readonly ToolStripMenuItem exitItem;
         readonly System.Windows.Forms.Timer pollTimer;
@@ -115,6 +116,7 @@ namespace GitHubProxy
         readonly Icon icon;
 
         TrayStatusSnapshot snapshot;
+        DashboardForm dashboard;
         bool checking;
         bool busy;
 
@@ -128,6 +130,7 @@ namespace GitHubProxy
             startItem = new ToolStripMenuItem("启动代理", null, OnStartClick);
             stopItem = new ToolStripMenuItem("停止代理并恢复系统代理", null, OnStopClick);
             restoreItem = new ToolStripMenuItem("恢复系统代理", null, OnRestoreClick);
+            dashboardItem = new ToolStripMenuItem("查看实时延迟看板", null, OnDashboardClick);
             openLogItem = new ToolStripMenuItem("打开日志目录", null, OnOpenLogClick);
             exitItem = new ToolStripMenuItem("退出（恢复系统代理后退出）", null, OnExitClick);
 
@@ -138,6 +141,7 @@ namespace GitHubProxy
             menu.Items.Add(stopItem);
             menu.Items.Add(restoreItem);
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(dashboardItem);
             menu.Items.Add(openLogItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(exitItem);
@@ -164,7 +168,25 @@ namespace GitHubProxy
 
         void OnDoubleClick(object sender, EventArgs e)
         {
-            ShowBalloon("GitHub-Control", TrayPresentation.Describe(snapshot).Replace("状态：", ""), ToolTipIcon.Info);
+            ShowDashboard();
+        }
+
+        void OnDashboardClick(object sender, EventArgs e)
+        {
+            ShowDashboard();
+        }
+
+        void ShowDashboard()
+        {
+            if (dashboard == null || dashboard.IsDisposed)
+            {
+                dashboard = new DashboardForm(options, IsManagerRunning, IsOurPacActive, icon);
+                dashboard.FormClosed += delegate { dashboard = null; };
+            }
+            if (dashboard.WindowState == FormWindowState.Minimized) dashboard.WindowState = FormWindowState.Normal;
+            dashboard.Show();
+            dashboard.BringToFront();
+            dashboard.Activate();
         }
 
         async void OnStartClick(object sender, EventArgs e)
@@ -248,6 +270,7 @@ namespace GitHubProxy
                 ShowBalloon("GitHub-Control 退出已取消", "主程序或本程序写入的系统 PAC 尚未恢复，请查看 logs\\manager.log。", ToolTipIcon.Warning);
                 return;
             }
+            try { if (dashboard != null && !dashboard.IsDisposed) dashboard.Close(); } catch { }
             ExitThread();
         }
 
@@ -312,6 +335,7 @@ namespace GitHubProxy
             restoreItem.Enabled = !busy;
             exitItem.Enabled = !busy;
             openLogItem.Enabled = !busy;
+            dashboardItem.Enabled = !busy;
         }
 
         bool IsManagerRunning()
@@ -421,6 +445,7 @@ namespace GitHubProxy
                 try { notifyIcon.Dispose(); } catch { }
                 try { menu.Dispose(); } catch { }
                 try { icon.Dispose(); } catch { }
+                try { if (dashboard != null && !dashboard.IsDisposed) dashboard.Dispose(); } catch { }
                 try { lifetime.Dispose(); } catch { }
             }
             base.Dispose(disposing);
