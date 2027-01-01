@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -55,6 +56,9 @@ namespace GitHubProxyTests
                 TestProxyServerSocksRoute();
                 TestProxyServerFailurePath();
                 TestWarpPin();
+                TestTrayPresentation();
+                TestLatencyTelemetry();
+                TestDiagnostics();
             }
             catch (Exception ex)
             {
@@ -589,6 +593,306 @@ namespace GitHubProxyTests
             rejected = false;
             try { WarpPin.Load(shortHash); } catch { rejected = true; }
             Check(rejected, "short SHA-256 is rejected");
+        }
+
+        static void TestTrayPresentation()
+        {
+            TrayStatusSnapshot running = new TrayStatusSnapshot();
+            running.ManagerRunning = true;
+            running.Healthy = true;
+            running.PacActive = true;
+            TrayStatusSnapshot starting = new TrayStatusSnapshot();
+            starting.ManagerRunning = true;
+            starting.Healthy = false;
+            starting.PacActive = true;
+            TrayStatusSnapshot stoppedWithPac = new TrayStatusSnapshot();
+            stoppedWithPac.PacActive = true;
+            TrayStatusSnapshot stopped = new TrayStatusSnapshot();
+            Check(TrayPresentation.Describe(null) == "状态：正在检查…", "tray status: null is checking");
+            Check(TrayPresentation.Describe(running) == "运行中 · 代理正常，PAC 已启用", "tray status: running healthy pac");
+            Check(TrayPresentation.Describe(starting) == "运行中 · 代理尚未就绪（PAC 已启用）", "tray status: running not healthy pac");
+            Check(TrayPresentation.Describe(stoppedWithPac).Contains("已停止") && TrayPresentation.Describe(stoppedWithPac).Contains("恢复系统代理"), "tray status: stopped with pac warns to restore");
+            Check(TrayPresentation.Describe(stopped) == "已停止", "tray status: stopped clean");
+            TrayStatusSnapshot healthyNoPac = new TrayStatusSnapshot();
+            healthyNoPac.ManagerRunning = true;
+            healthyNoPac.Healthy = true;
+            Check(TrayPresentation.Describe(healthyNoPac) == "运行中 · 代理正常，系统 PAC 未启用", "tray status: running healthy no pac");
+            TrayStatusSnapshot startingNoPac = new TrayStatusSnapshot();
+            startingNoPac.ManagerRunning = true;
+            Check(TrayPresentation.Describe(startingNoPac) == "运行中 · 代理尚未就绪", "tray status: running not healthy no pac");
+            Check(TrayPresentation.Tooltip(null).StartsWith("GitHub-Control："), "tray tooltip: prefix");
+            Check(TrayPresentation.Tooltip(running).Contains("运行中"), "tray tooltip: running");
+            Check(TrayPresentation.Tooltip(stopped).Contains("已停止"), "tray tooltip: stopped");
+            Check(TrayPresentation.Tooltip(null).Length <= 63, "tray tooltip: length limit");
+            Check(TrayPresentation.CanStart(null, false) && TrayPresentation.CanStart(stopped, false), "tray start: allowed when stopped or unknown");
+            Check(!TrayPresentation.CanStart(running, false) && !TrayPresentation.CanStart(stopped, true), "tray start: blocked when running or busy");
+            Check(TrayPresentation.CanStop(running, false) && !TrayPresentation.CanStop(stopped, false) && !TrayPresentation.CanStop(running, true), "tray stop: only when running and idle");
+        }
+
+        static void TestLatencyTelemetry()
+        {
+            DateTimeOffset t0 = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+            LatencySample ok = new LatencySample();
+            ok.At = t0;
+            ok.ManagerRunning = true;
+            ok.PacActive = true;
+            ok.ProxyOk = true;
+            ok.ProxyMs = 4.3;
+            ok.WarpOk = true;
+            ok.WarpMs = 31.6;
+            ok.GitHubOk = true;
+            ok.GitHubMs = 420.7;
+            ok.GitHubSocksMs = 120.1;
+            ok.GitHubTlsMs = 130.2;
+            ok.GitHubHttpMs = 170.4;
+            string line = LatencySampleCodec.Format(ok);
+            Check(line.StartsWith("at=", StringComparison.Ordinal) && line.Contains("proxy_ok=1") && line.Contains("gh_ms=420.7"), "latency codec: format");
+            LatencySample parsed;
+            Check(LatencySampleCodec.TryParse(line, out parsed), "latency codec: parse");
+            Check(parsed != null && parsed.At == t0 && parsed.ManagerRunning && parsed.PacActive && parsed.ProxyOk
+                && Math.Abs(parsed.ProxyMs - 4.3) < 0.001 && parsed.WarpOk && Math.Abs(parsed.WarpMs - 31.6) < 0.001
+                && parsed.GitHubOk && Math.Abs(parsed.GitHubMs - 420.7) < 0.001 && Math.Abs(parsed.GitHubSocksMs - 120.1) < 0.001
+                && Math.Abs(parsed.GitHubTlsMs - 130.2) < 0.001 && Math.Abs(parsed.GitHubHttpMs - 170.4) < 0.001, "latency codec: roundtrip");
+
+            LatencySample withError = new LatencySample();
+            withError.At = t0;
+            withError.ManagerRunning = true;
+            withError.WarpError = "boom\r\nline2\tbad";
+            string errorLine = LatencySampleCodec.Format(withError);
+            Check(errorLine.IndexOf('\n') < 0 && errorLine.IndexOf('\r') < 0, "latency codec: error text stays on one line");
+            LatencySample errorParsed;
+            Check(LatencySampleCodec.TryParse(errorLine, out errorParsed) && errorParsed.WarpError.StartsWith("boom", StringComparison.Ordinal) && errorParsed.WarpError.Contains("line2 bad"), "latency codec: error text roundtrip sanitized");
+            LatencySample junk;
+            Check(!LatencySampleCodec.TryParse("not a sample", out junk) && !LatencySampleCodec.TryParse("", out junk), "latency codec: rejects junk");
+
+            LatencySample skipped = new LatencySample();
+            skipped.At = t0;
+            skipped.Skipped = true;
+            LatencySample skippedParsed;
+            Check(LatencySampleCodec.TryParse(LatencySampleCodec.Format(skipped), out skippedParsed) && skippedParsed.Skipped && !skippedParsed.ManagerRunning, "latency codec: skipped sample roundtrip");
+
+            LatencyHistory history = new LatencyHistory(2);
+            history.Add(ok);
+            history.Add(ok);
+            history.Add(ok);
+            Check(history.Snapshot().Count == 2 && history.Capacity == 2 && history.Count == 2, "latency history: bounded capacity");
+
+            DateTimeOffset now = t0.AddMinutes(10);
+            string dir = NewDir("latency");
+            string histPath = Path.Combine(dir, "latency-history.tsv");
+            List<LatencySample> seed = new List<LatencySample>();
+            seed.Add(ok);
+            LatencySample oldSample = new LatencySample();
+            oldSample.At = now.AddHours(-2);
+            oldSample.ManagerRunning = true;
+            seed.Add(oldSample);
+            LatencySample futureSample = new LatencySample();
+            futureSample.At = now.AddHours(1);
+            futureSample.ManagerRunning = true;
+            seed.Add(futureSample);
+            LatencyHistoryFile.Save(histPath, seed);
+            File.AppendAllText(histPath, "garbage line without at\n", new UTF8Encoding(false));
+            List<LatencySample> loaded = LatencyHistoryFile.Load(histPath, now, TimeSpan.FromMinutes(30), 120);
+            Check(loaded.Count == 1 && Math.Abs(loaded[0].GitHubMs - 420.7) < 0.001, "latency history file: filters stale, future and bad lines");
+
+            List<LatencySample> capped = new List<LatencySample>();
+            for (int i = 0; i < 5; i++)
+            {
+                LatencySample s = new LatencySample();
+                s.At = now.AddSeconds(i - 4);
+                s.ManagerRunning = true;
+                s.ProxyOk = true;
+                capped.Add(s);
+            }
+            LatencyHistoryFile.Save(histPath, capped);
+            loaded = LatencyHistoryFile.Load(histPath, now, TimeSpan.FromMinutes(30), 3);
+            Check(loaded.Count == 3 && loaded[0].At == now.AddSeconds(-2) && loaded[2].At == now, "latency history file: keeps newest and caps");
+
+            List<LatencySample> statsSamples = new List<LatencySample>();
+            double[] proxyValues = { 4.0, 6.0, 8.0, 10.0 };
+            double[] warpValues = { 30.0, 40.0, 50.0, 0.0 };
+            double[] ghValues = { 400.0, 500.0, 600.0, 0.0 };
+            for (int i = 0; i < 4; i++)
+            {
+                LatencySample s = new LatencySample();
+                s.At = t0.AddSeconds(i * 3);
+                s.ManagerRunning = true;
+                s.ProxyOk = true;
+                s.ProxyMs = proxyValues[i];
+                s.WarpMs = warpValues[i];
+                s.GitHubMs = ghValues[i];
+                s.WarpOk = i != 3;
+                s.GitHubOk = i != 3;
+                if (i == 3)
+                {
+                    s.WarpError = "timeout: test";
+                    s.GitHubError = "skipped: WARP probe failed";
+                }
+                statsSamples.Add(s);
+            }
+            LatencySample skippedStats = new LatencySample();
+            skippedStats.At = t0.AddSeconds(20);
+            skippedStats.Skipped = true;
+            statsSamples.Add(skippedStats);
+
+            LatencyStats proxyStats = LatencyStatsCalculator.Compute(statsSamples, LatencyMetric.Proxy);
+            Check(proxyStats.Samples == 4 && proxyStats.OkCount == 4 && Math.Abs(proxyStats.AvgMs - 7.0) < 0.001
+                && Math.Abs(proxyStats.MinMs - 4.0) < 0.001 && Math.Abs(proxyStats.MaxMs - 10.0) < 0.001
+                && Math.Abs(proxyStats.SuccessRatePercent - 100.0) < 0.001, "latency stats: proxy averages and success rate");
+            LatencyStats warpStats = LatencyStatsCalculator.Compute(statsSamples, LatencyMetric.Warp);
+            Check(warpStats.Samples == 4 && warpStats.OkCount == 3 && Math.Abs(warpStats.AvgMs - 40.0) < 0.001
+                && Math.Abs(warpStats.SuccessRatePercent - 75.0) < 0.001, "latency stats: failed samples count but do not affect latency");
+            LatencyStats emptyStats = LatencyStatsCalculator.Compute(new List<LatencySample>(), LatencyMetric.GitHub);
+            Check(emptyStats.Samples == 0 && LatencyPresentation.StatsText(emptyStats) == "暂无样本", "latency stats: empty list");
+            Check(LatencyPresentation.StatsText(warpStats) == "平均 40 ms · 最高 50 ms · 成功 75%", "latency presentation: stats text");
+            Check(LatencyPresentation.FormatMs(0.4) == "<1 ms" && LatencyPresentation.FormatMs(4.3) == "4.3 ms" && LatencyPresentation.FormatMs(31.6) == "32 ms", "latency presentation: ms formatting");
+            Check(LatencyPresentation.ValueText(ok, LatencyMetric.Proxy) == "4.3 ms" && LatencyPresentation.ValueText(ok, LatencyMetric.Warp) == "32 ms" && LatencyPresentation.ValueText(ok, LatencyMetric.GitHub) == "421 ms", "latency presentation: rounded values");
+            LatencySample failedSample = statsSamples[3];
+            Check(LatencyPresentation.ValueText(failedSample, LatencyMetric.Proxy) == "10 ms" && LatencyPresentation.ValueText(failedSample, LatencyMetric.Warp) == "失败", "latency presentation: failure text");
+            Check(LatencyPresentation.ValueText(null, LatencyMetric.Warp) == "—" && LatencyPresentation.ValueText(skippedStats, LatencyMetric.Warp) == "—", "latency presentation: missing sample dash");
+            Check(LatencyPresentation.Headline(false, true, ok, 3000).StartsWith("代理未运行", StringComparison.Ordinal), "latency headline: stopped");
+            Check(LatencyPresentation.Headline(true, true, null, 3000) == "正在等待首次采样…", "latency headline: waiting");
+            Check(LatencyPresentation.Headline(true, true, ok, 3000) == "实时采样中 · 每 3 秒刷新", "latency headline: running with pac");
+            Check(LatencyPresentation.Headline(true, false, ok, 3000).Contains("系统 PAC 未启用"), "latency headline: warns without pac");
+        }
+
+        static void TestDiagnostics()
+        {
+            DateTimeOffset now = new DateTimeOffset(2026, 1, 2, 4, 0, 0, TimeSpan.FromHours(8));
+            string pac = "http://127.0.0.1:18086/github-control.pac";
+
+            DiagnosticSnapshot healthy = new DiagnosticSnapshot();
+            healthy.At = now;
+            healthy.BaseDir = NewDir("diag-healthy");
+            healthy.ExpectedPacUrl = pac;
+            healthy.PacUrl = pac;
+            healthy.ManagerRunning = true;
+            healthy.WatchdogRunning = true;
+            healthy.PacActive = true;
+            healthy.SystemProxyValues["ProxyEnable"] = "0";
+            healthy.SystemProxyValues["AutoConfigURL"] = pac;
+            healthy.SystemProxyValues["ProxyServer"] = "user:secret@proxy.example:8080";
+            healthy.LocalProxyOk = true;
+            healthy.LocalProxyMs = 4.2;
+            healthy.WarpOk = true;
+            healthy.WarpMs = 31.6;
+            healthy.GitHubOk = true;
+            healthy.GitHubMs = 420.7;
+            healthy.GitHubSocksMs = 120.1;
+            healthy.GitHubTlsMs = 130.2;
+            healthy.GitHubHttpMs = 150.4;
+
+            List<DiagnosticCheck> checks = DiagnosticReportBuilder.Evaluate(healthy);
+            Check(checks.Count == 6, "diagnostics: six checks");
+            bool allOk = true;
+            for (int i = 0; i < checks.Count; i++) if (checks[i].State != "ok") allOk = false;
+            Check(allOk, "diagnostics: healthy snapshot has all checks ok");
+            Check(DiagnosticReportBuilder.Summarize(healthy) == "一切正常：代理运行中，PAC 已启用，GitHub 可访问。", "diagnostics: healthy summary");
+            string healthyText = DiagnosticReportBuilder.BuildText(healthy);
+            Check(healthyText.Contains("GitHub-Control 诊断报告") && healthyText.Contains("[检查结果]")
+                && healthyText.Contains("本地代理：成功，4.2 ms") && healthyText.Contains("GitHub：成功，总计 421 ms")
+                && healthyText.Contains("SOCKS 120 ms / TLS 130 ms / HTTP 150 ms"), "diagnostics: report contains title and live timings");
+            Check(healthyText.Contains("[redacted]@proxy.example") && !healthyText.Contains("secret"), "diagnostics: registry proxy credentials redacted");
+            Check(healthyText.Contains("暂无延迟采样"), "diagnostics: reports empty history");
+
+            DiagnosticSnapshot stopped = new DiagnosticSnapshot();
+            stopped.At = now;
+            stopped.BaseDir = healthy.BaseDir;
+            stopped.ExpectedPacUrl = pac;
+            List<DiagnosticCheck> stoppedChecks = DiagnosticReportBuilder.Evaluate(stopped);
+            Check(DiagnosticReportBuilder.Summarize(stopped) == "主程序未运行：代理未启动。", "diagnostics: stopped summary");
+            Check(stoppedChecks.Count == 6 && stoppedChecks[0].State == "fail" && stoppedChecks[2].State == "warn"
+                && stoppedChecks[3].State == "info" && stoppedChecks[4].State == "info" && stoppedChecks[5].State == "info", "diagnostics: stopped checks mark probes untested");
+            Check(DiagnosticReportBuilder.BuildText(stopped).Contains("主程序未运行，未执行网络探针。"), "diagnostics: stopped report says probes skipped");
+
+            DiagnosticSnapshot manual = new DiagnosticSnapshot();
+            manual.At = now;
+            manual.ExpectedPacUrl = pac;
+            manual.PacActive = false;
+            manual.SystemProxyEnabled = true;
+            manual.ProxyServer = "127.0.0.1:7890";
+            DiagnosticCheck manualPacCheck = null;
+            foreach (DiagnosticCheck c in DiagnosticReportBuilder.Evaluate(manual)) if (c.Name == "系统 PAC") manualPacCheck = c;
+            Check(manualPacCheck != null && manualPacCheck.State == "fail" && manualPacCheck.Detail.Contains("手动代理"), "diagnostics: manual proxy conflict is reported");
+
+            DiagnosticSnapshot warpDown = new DiagnosticSnapshot();
+            warpDown.At = now;
+            warpDown.BaseDir = healthy.BaseDir;
+            warpDown.ExpectedPacUrl = pac;
+            warpDown.PacActive = true;
+            warpDown.ManagerRunning = true;
+            warpDown.WatchdogRunning = true;
+            warpDown.LocalProxyOk = true;
+            warpDown.LocalProxyMs = 4.2;
+            warpDown.WarpOk = false;
+            warpDown.WarpError = "timeout: connect failed\nsecond line";
+            warpDown.GitHubError = "skipped: WARP probe failed";
+            Check(DiagnosticReportBuilder.Summarize(warpDown) == "本地代理正常，但 WARP 隧道不可用。", "diagnostics: warp failure summary");
+            string warpText = DiagnosticReportBuilder.BuildText(warpDown);
+            Check(warpText.Contains("WARP 隧道：失败，timeout: connect failed second line"), "diagnostics: failure detail flattened to one line");
+            Check(DiagnosticReportBuilder.Summarize(warpDown).IndexOf("WARP", StringComparison.Ordinal) > 0, "diagnostics: summary names WARP");
+
+            DiagnosticSnapshot pacOff = new DiagnosticSnapshot();
+            pacOff.At = now;
+            pacOff.BaseDir = healthy.BaseDir;
+            pacOff.ExpectedPacUrl = pac;
+            pacOff.PacActive = false;
+            pacOff.ManagerRunning = true;
+            pacOff.WatchdogRunning = true;
+            pacOff.LocalProxyOk = true;
+            pacOff.LocalProxyMs = 4.2;
+            pacOff.WarpOk = true;
+            pacOff.WarpMs = 31.6;
+            pacOff.GitHubOk = true;
+            pacOff.GitHubMs = 420.7;
+            Check(DiagnosticReportBuilder.Summarize(pacOff).Contains("系统 PAC 未指向本程序"), "diagnostics: pac off summary");
+            pacOff.WatchdogRunning = false;
+            pacOff.PacActive = true;
+            Check(DiagnosticReportBuilder.Summarize(pacOff) == "代理正常，GitHub 可访问（看门狗未运行）。", "diagnostics: watchdog off summary");
+
+            healthy.History = new List<LatencySample>();
+            LatencySample sample = new LatencySample();
+            sample.At = now.AddSeconds(-30);
+            sample.ManagerRunning = true;
+            sample.ProxyOk = true;
+            sample.ProxyMs = 4.2;
+            sample.WarpOk = true;
+            sample.WarpMs = 31.6;
+            sample.GitHubOk = true;
+            sample.GitHubMs = 420.7;
+            healthy.History.Add(sample);
+            healthy.History.Add(stoppedSampleAt(now.AddSeconds(-15)));
+            string statsText = DiagnosticReportBuilder.BuildText(healthy);
+            Check(statsText.Contains("[延迟统计（最近 2 个样本）]") && statsText.Contains("本地代理：成功 100% · 平均 4.2 ms · 最低 4.2 ms · 最高 4.2 ms（1/1 次成功）"), "diagnostics: latency stats line");
+
+            string exportDir = healthy.BaseDir;
+            Directory.CreateDirectory(Path.Combine(exportDir, "logs"));
+            File.WriteAllText(Path.Combine(exportDir, "logs", "manager.log"), "manager log line\n", new UTF8Encoding(false));
+            string zipPath = DiagnosticExporter.Export(healthy, exportDir);
+            Check(File.Exists(zipPath) && Path.GetFileName(zipPath).StartsWith("GitHub-Control-diagnostic-", StringComparison.Ordinal)
+                && Path.GetDirectoryName(zipPath) == Path.Combine(exportDir, "exports"), "diagnostics export: zip created under exports");
+            using (ZipArchive archive = ZipFile.OpenRead(zipPath))
+            {
+                HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (ZipArchiveEntry entry in archive.Entries) names.Add(entry.FullName.Replace('\\', '/'));
+                Check(names.Contains("report.txt") && names.Contains("system-proxy.txt") && names.Contains("runtime.txt") && names.Contains("logs/manager.log"), "diagnostics export: expected entries present");
+                Check(!names.Contains("logs/watchdog.log"), "diagnostics export: missing logs are skipped");
+                ZipArchiveEntry reportEntry = archive.GetEntry("report.txt");
+                string reportText = "";
+                using (StreamReader reader = new StreamReader(reportEntry.Open(), Encoding.UTF8))
+                    reportText = reader.ReadToEnd();
+                Check(reportText.Contains("GitHub-Control 诊断报告") && !reportText.Contains("secret"), "diagnostics export: report readable and redacted");
+            }
+            string zipPath2 = DiagnosticExporter.Export(healthy, exportDir);
+            Check(zipPath2 != zipPath && File.Exists(zipPath2), "diagnostics export: duplicate timestamps get unique names");
+        }
+
+        static LatencySample stoppedSampleAt(DateTimeOffset at)
+        {
+            LatencySample s = new LatencySample();
+            s.At = at;
+            s.Skipped = true;
+            return s;
         }
 
         static string SendThroughProxy(int proxyPort, string requestText)

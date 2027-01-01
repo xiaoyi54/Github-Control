@@ -21,14 +21,17 @@ namespace GitHubProxy
             AppLog.Initialize(AppPaths.ManagerLog, AppPaths.LogMaxBytes, AppPaths.LogMaxFiles, LogLevel.Info);
             bool restore = false;
             bool watchdogChild = false;
+            bool tray = false;
             foreach (string arg in args)
             {
                 if (string.Equals(arg, "--restore", StringComparison.OrdinalIgnoreCase)) restore = true;
                 else if (string.Equals(arg, "--watchdog-child", StringComparison.OrdinalIgnoreCase)) watchdogChild = true;
+                else if (string.Equals(arg, "--tray", StringComparison.OrdinalIgnoreCase)) tray = true;
             }
             try
             {
                 if (restore) return RunRestore();
+                if (tray) return TrayProgram.Run();
                 return RunManager(watchdogChild).GetAwaiter().GetResult();
             }
             catch (Exception ex)
